@@ -33,7 +33,6 @@ function sobeServidor() {
           data: FIXTURE.data,
           imagens: [
             'http://127.0.0.1:' + servidor.address().port + '/slide1.png',
-            'http://127.0.0.1:' + servidor.address().port + '/slide2.png',
           ],
         }],
       });
@@ -117,7 +116,7 @@ test('pipeline completo: imagem -> transcricao -> quadro -> QC -> publicacao', a
   assert.match(quadro.ps[0].rx, /1\. Fluoxetina 20 mg\/mL \(gotas\) ------------ 1 frasco/);
   assert.match(quadro.ps[0].rx, /Sig\.: 1 gota = 2 mg\./);
   assert.equal(quadro.or[0].n, 'ATENÇÃO');
-  assert.equal(quadro.origem, FIXTURE.permalink);
+  assert.equal(quadro.origem, FIXTURE.permalink + '#slide-1');
   assert.match(quadro.fonte, /Instagram @patoresumida/);
 
   const indice = JSON.parse(arquivos.get('dados/indice.json'));

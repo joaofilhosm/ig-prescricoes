@@ -2,7 +2,7 @@
 // O estado e gravado a cada post, para o ciclo poder ser retomado sem repetir trabalho.
 
 import { config } from './config.js';
-import { descobrirPosts } from './fontes/index.js';
+import { coletarPosts } from './fontes/index.js';
 import { transcreverImagem, baixarImagem } from './visao.js';
 import { detectarPadrao } from './detectar.js';
 import { extrairPost, normalizarPost } from './normalizar.js';
@@ -50,8 +50,8 @@ async function processarPost(post, conta, cfg) {
   const slides = [];
   for (let i = 0; i < urls.length; i++) {
     const { buffer, mime } = await baixarImagem(urls[i]);
-    const { linhas, provedor } = await transcreverImagem(buffer, mime, cfg);
-    slides.push({ n: i + 1, linhas, provedor });
+    const { linhas, itens, provedor } = await transcreverImagem(buffer, mime, cfg);
+    slides.push({ n: i + 1, linhas, itens: itens || [], provedor });
   }
   const det = detectarPadrao(slides);
   if (!det.casa) {
@@ -64,6 +64,7 @@ async function processarPost(post, conta, cfg) {
     autor: conta,
     data: post.data,
     fonte: 'Instagram @' + conta,
+    ocr: ext.ocr,
   });
   return { status: 'ok', quadro, sinais: det.sinais, slides: slides.length };
 }
@@ -83,20 +84,26 @@ export async function executarCiclo(opcoes = {}) {
     publicados: 0,
     qc: null,
     erros: [],
+    avisos: [],
   };
   const estado = await lerEstado(cfg);
   const catalogo = await carregarCatalogo(cfg);
   const porOrigem = new Map(catalogo.quadros.map((q) => [q.origem, q]));
   const usados = new Set(catalogo.quadros.map((q) => q.id));
 
-  for (const conta of contas) {
-    let posts = [];
+  // Falha ao gravar o estado nao pode derrubar o ciclo.
+  const salvarEstado = async () => {
     try {
-      posts = await descobrirPosts(conta, cfg);
+      await gravarEstado(estado, cfg);
     } catch (e) {
-      relatorio.erros.push({ conta, erro: String(e.message || e).slice(0, 300) });
-      continue;
+      const msg = 'estado nao salvo: ' + String(e.message || e).slice(0, 200);
+      if (!relatorio.avisos.includes(msg)) relatorio.avisos.push(msg);
     }
+  };
+
+  for (const conta of contas) {
+    const { posts, erro } = await coletarPosts(conta, cfg);
+    if (erro) relatorio.erros.push({ conta, etapa: 'leitura', erro });
     relatorio.contas.push({ conta, posts: posts.length });
     for (const post of posts) {
       const chave = post.permalink || post.id;
@@ -130,7 +137,7 @@ export async function executarCiclo(opcoes = {}) {
         estado.erros[chave] = { quando: agora, erro: msg };
         relatorio.erros.push({ chave, erro: msg });
       }
-      await gravarEstado(estado, cfg);
+      await salvarEstado();
     }
   }
 
@@ -138,11 +145,16 @@ export async function executarCiclo(opcoes = {}) {
   const qc = validar(catalogo.indice, catalogo.quadros);
   relatorio.qc = qc;
   if (qc.ok) {
-    await gravar('quadros.json', JSON.stringify(catalogo.quadros, null, 1), cfg,
-      'ig-prescricoes: publica ' + catalogo.quadros.length + ' prescricoes');
-    await gravar('indice.json', JSON.stringify(catalogo.indice, null, 1), cfg,
-      'ig-prescricoes: atualiza indice');
-    relatorio.publicados = catalogo.quadros.length;
+    try {
+      await gravar('quadros.json', JSON.stringify(catalogo.quadros, null, 1), cfg,
+        'ig-prescricoes: publica ' + catalogo.quadros.length + ' prescricoes');
+      await gravar('indice.json', JSON.stringify(catalogo.indice, null, 1), cfg,
+        'ig-prescricoes: atualiza indice');
+      relatorio.publicados = catalogo.quadros.length;
+    } catch (e) {
+      relatorio.publicados = 0;
+      relatorio.erros.push({ etapa: 'publicacao', erro: String(e.message || e).slice(0, 300) });
+    }
   }
   estado.ultimoCiclo = {
     quando: agora,
@@ -152,7 +164,7 @@ export async function executarCiclo(opcoes = {}) {
     publicado: qc.ok,
     erros: relatorio.erros.length,
   };
-  await gravarEstado(estado, cfg);
+  await salvarEstado();
   await notificar('ig-prescricoes: ciclo concluido',
     'novos: ' + relatorio.novos + ' | total: ' + catalogo.quadros.length
     + ' | QC: ' + (qc.ok ? 'ok' : qc.problemas.length + ' achados')

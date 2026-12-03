@@ -8,7 +8,9 @@ export const PROMPT_OCR = [
   'Transcreva TODO o texto visivel, na ordem de leitura (de cima para baixo, da esquerda para a direita).',
   'Preserve exatamente: maiusculas, acentuacao, numeros, unidades, dosagens, abreviaturas, parenteses e pontuacao.',
   'Nao resuma, nao interprete, nao corrija, nao traduza, nao complete o que nao esta legivel.',
-  'Cada elemento da lista e uma linha do slide. Se nao houver texto, devolva a lista vazia.',
+  'Cada elemento de "linhas" e uma linha do slide, na ordem.',
+  'Mantenha os pontos pontilhados que separam o nome do remedio da quantidade.',
+  'Nao extraia nem resuma em campos separados: devolva apenas as linhas, na ordem.',
   'Responda somente JSON no formato {"linhas": [...]}.',
 ].join(' ');
 
@@ -18,7 +20,7 @@ const SCHEMA = {
   required: ['linhas'],
 };
 
-function extrairLinhas(texto) {
+function extrairObjeto(texto) {
   let obj = null;
   try {
     obj = JSON.parse(texto);
@@ -28,18 +30,26 @@ function extrairLinhas(texto) {
       try { obj = JSON.parse(m[0]); } catch { obj = null; }
     }
   }
-  if (obj && Array.isArray(obj.linhas)) return obj.linhas.map((l) => String(l)).filter(Boolean);
-  if (Array.isArray(obj)) return obj.map((l) => String(l)).filter(Boolean);
-  return String(texto || '')
-    .split('\n')
-    .map((l) => l.trim())
-    .filter(Boolean);
+  const linhas = obj && Array.isArray(obj.linhas)
+    ? obj.linhas.map((l) => String(l)).filter(Boolean)
+    : (Array.isArray(obj)
+      ? obj.map((l) => String(l)).filter(Boolean)
+      : String(texto || '').split('\n').map((l) => l.trim()).filter(Boolean));
+  const itens = obj && Array.isArray(obj.itens)
+    ? obj.itens.filter((i) => i && String(i.nome || '').trim()).map((i, k) => ({
+      ordem: k + 1,
+      nome: String(i.nome || '').trim(),
+      qtd: String(i.quantidade || '').trim(),
+      posologia: String(i.posologia || '').trim() ? [String(i.posologia).trim()] : [],
+    }))
+    : [];
+  return { linhas, itens };
 }
 
-async function comGemini(buffer, mime, cfg) {
+async function comGeminiModelo(modelo, buffer, mime, cfg) {
   const base = String(cfg.geminiBase || 'https://generativelanguage.googleapis.com').replace(/\/$/, '');
   const url = base + '/v1beta/models/'
-    + encodeURIComponent(cfg.geminiModel) + ':generateContent';
+    + encodeURIComponent(modelo) + ':generateContent';
   const r = await fetch(url, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-goog-api-key': cfg.geminiKey },
@@ -66,7 +76,30 @@ async function comGemini(buffer, mime, cfg) {
   const j = await r.json();
   const partes = j?.candidates?.[0]?.content?.parts || [];
   const texto = partes.map((p) => p.text || '').join('\n');
-  return extrairLinhas(texto);
+  if (!texto) throw new Error('Gemini devolveu resposta vazia (' + (j?.candidates?.[0]?.finishReason || 'sem motivo') + ')');
+  return extrairObjeto(texto);
+}
+
+// Alta demanda e mudanca de modelo sao comuns: tenta o modelo principal e depois
+// os modelos de reserva, com novas tentativas em erro temporario (429/5xx).
+const MODELOS_FALLBACK = ['gemini-3.5-flash', 'gemini-3.7-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite'];
+const TEMPORARIO = /Gemini (429|500|502|503|504)/;
+
+async function comGemini(buffer, mime, cfg) {
+  const lista = [...new Set([cfg.geminiModel, ...(cfg.geminiFallbacks || MODELOS_FALLBACK)].filter(Boolean))];
+  let ultimo;
+  for (const modelo of lista) {
+    for (let tentativa = 1; tentativa <= 3; tentativa++) {
+      try {
+        return await comGeminiModelo(modelo, buffer, mime, cfg);
+      } catch (e) {
+        ultimo = e;
+        if (!TEMPORARIO.test(String(e.message || ''))) break;
+        await new Promise((r) => setTimeout(r, 1500 * tentativa));
+      }
+    }
+  }
+  throw ultimo || new Error('Gemini indisponivel');
 }
 
 async function comOllama(buffer, cfg) {
@@ -94,20 +127,22 @@ async function comOllama(buffer, cfg) {
     throw new Error('Ollama ' + r.status + ': ' + erro.slice(0, 300));
   }
   const j = await r.json();
-  return extrairLinhas(j?.message?.content || '');
+  return extrairObjeto(j?.message?.content || '');
 }
 
 // Transcreve uma imagem. Devolve {linhas, provedor}.
 export async function transcreverImagem(buffer, mime = 'image/jpeg', cfg = config()) {
   if (cfg.geminiKey) {
     try {
-      return { linhas: await comGemini(buffer, mime, cfg), provedor: 'gemini:' + cfg.geminiModel };
+      const r = await comGemini(buffer, mime, cfg);
+      return { ...r, provedor: 'gemini:' + cfg.geminiModel };
     } catch (e) {
       if (!cfg.ollamaKey) throw e;
     }
   }
   if (cfg.ollamaKey) {
-    return { linhas: await comOllama(buffer, cfg), provedor: 'ollama:' + cfg.ollamaModel };
+    const r = await comOllama(buffer, cfg);
+    return { ...r, provedor: 'ollama:' + cfg.ollamaModel };
   }
   throw new Error('Nenhum provedor de visao configurado (GEMINI_API_KEY ou OLLAMA_API_KEY).');
 }

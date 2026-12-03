@@ -25,6 +25,7 @@ export default async function handler(req, res) {
       leitura: fonteDisponivel(cfg),
       visao: visaoDisponivel(cfg),
       armazenamento: armazenamentoDisponivel(cfg),
+      leituraAnônima: Boolean(cfg.githubRepo) && !cfg.githubToken,
     },
     catalogo: {
       itens: (catalogo.quadros || []).length,

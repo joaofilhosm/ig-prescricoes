@@ -107,7 +107,7 @@ function idUnico(id, usados) {
   return id + '-' + n;
 }
 
-async function processarPost(post, conta, cfg) {
+async function processarPost(post, conta, cfg, prazo) {
   const urls = (post.imagens || []).slice(0, cfg.maxSlidesPorPost);
   if (!urls.length) return { status: 'ignorado', motivo: 'post sem imagens' };
   // os slides do carrossel sao transcritos em paralelo (concurrencia limitada)
@@ -115,6 +115,11 @@ async function processarPost(post, conta, cfg) {
   let proximo = 0;
   const worker = async () => {
     while (proximo < urls.length) {
+      if (prazo && Date.now() > prazo) {
+        const e = new Error('tempo do post esgotado no slide ' + (proximo + 1));
+        e.limiteTempo = true;
+        throw e;
+      }
       const i = proximo++;
       const { buffer, mime } = await baixarImagem(urls[i]);
       const { linhas, itens, provedor } = await transcreverImagem(buffer, mime, cfg);
@@ -144,6 +149,14 @@ async function processarPost(post, conta, cfg) {
   // o mesmo caso pode ocupar varios slides (protocolos em etapas): vira um quadro
   const quadros = mesclarPorTitulo(brutos);
   return { status: 'ok', quadros, sinais: det.sinais, slides: slides.length };
+}
+
+// Prazo de um post: o menor entre o limite por post e o que sobra da funcao.
+export function prazoDoPost(cfg, inicioMs, orcamentoSegundos = 800) {
+  const gasto = Math.round((Date.now() - inicioMs) / 1000);
+  const restante = Math.max(30, orcamentoSegundos - gasto - 20);
+  const porPost = Math.max(30, Number(cfg.postoSegundosMax) || 300);
+  return Date.now() + Math.min(porPost, restante) * 1000;
 }
 
 export async function executarCiclo(opcoes = {}) {
@@ -201,12 +214,12 @@ export async function executarCiclo(opcoes = {}) {
       }
       if (relatorio.novos >= limite) break;
       try {
-        const r = await processarPost(post, conta, cfg);
+        const r = await processarPost(post, conta, cfg, prazoDoPost(cfg, inicio));
         if (r.status === 'ignorado') {
           estado.ignorados[chave] = { quando: agora, motivo: r.motivo };
           relatorio.ignorados.push({ chave, motivo: r.motivo });
         } else {
-          relatorio.postsProcessados++;
+          relatorio.postsProcessados = (relatorio.postsProcessados || 0) + 1;
           const ids = [];
           for (const quad of r.quadros) {
             const jaPublicado = porOrigem.get(quad.origem);
@@ -232,9 +245,27 @@ export async function executarCiclo(opcoes = {}) {
         delete estado.erros[chave];
       } catch (e) {
         const msg = String(e.message || e).slice(0, 300);
-        estado.erros[chave] = { quando: agora, erro: msg };
-        relatorio.erros.push({ chave, erro: msg });
+        if (e && e.limiteTempo) {
+          // tempo esgotado: o post fica para o proximo ciclo (nao e erro)
+          relatorio.ignorados.push({ chave, motivo: msg });
+          estado.ignorados[chave] = { quando: agora, motivo: msg };
+        } else {
+          estado.erros[chave] = { quando: agora, erro: msg };
+          relatorio.erros.push({ chave, erro: msg });
+        }
       }
+      // checkpoint do ritmo: o agente aprende o tempo mesmo se o ciclo for cortado
+      estado.ultimoCiclo = {
+        quando: agora,
+        fonte: cfg.fonte,
+        novos: relatorio.novos,
+        total: catalogo.quadros.length,
+        publicado: false,
+        erros: relatorio.erros.length,
+        postsProcessados: relatorio.postsProcessados || 0,
+        limite,
+        duracaoSegundos: Math.round((Date.now() - inicio) / 1000),
+      };
       await salvarEstado();
     }
   }

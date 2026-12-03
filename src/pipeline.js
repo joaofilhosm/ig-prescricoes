@@ -3,6 +3,8 @@
 
 import { config } from './config.js';
 import { coletarPosts } from './fontes/index.js';
+import { calcularLimite } from './ritmo.js';
+import { classificarFalha, orientacao } from './vigia.js';
 import { transcreverImagem, baixarImagem } from './visao.js';
 import { detectarPadrao } from './detectar.js';
 import { extrairPost, extrairPrescricoes, normalizarPost } from './normalizar.js';
@@ -146,9 +148,9 @@ async function processarPost(post, conta, cfg) {
 
 export async function executarCiclo(opcoes = {}) {
   const cfg = config();
-  const limite = Number(opcoes.limite || cfg.maxPostosPorCiclo);
   const contas = opcoes.contas || cfg.contas;
   const agora = new Date().toISOString();
+  const inicio = Date.now();
   const relatorio = {
     inicio: agora,
     fonte: cfg.fonte,
@@ -162,6 +164,10 @@ export async function executarCiclo(opcoes = {}) {
     avisos: [],
   };
   const estado = await lerEstado(cfg);
+  // o agente regula o proprio ritmo: quantos posts cabe no tempo da funcao
+  const limite = Number(opcoes.limite || calcularLimite(estado, cfg));
+  relatorio.limite = limite;
+  relatorio.teto = Number(cfg.maxPostosPorCiclo) || 1;
   const catalogo = await carregarCatalogo(cfg);
   const porOrigem = new Map(catalogo.quadros.map((q) => [q.origem, q]));
   const usados = new Set(catalogo.quadros.map((q) => q.id));
@@ -179,7 +185,13 @@ export async function executarCiclo(opcoes = {}) {
 
   for (const conta of contas) {
     const { posts, erro } = await coletarPosts(conta, cfg);
-    if (erro) relatorio.erros.push({ conta, etapa: 'leitura', erro });
+    if (erro) {
+      relatorio.erros.push({ conta, etapa: 'leitura', erro });
+      const tipo = classificarFalha(erro);
+      if (tipo === 'credencial' || tipo === 'permissao') {
+        relatorio.avisos.push(orientacao(tipo));
+      }
+    }
     relatorio.contas.push({ conta, posts: posts.length });
     for (const post of posts) {
       const chave = post.permalink || post.id;
@@ -194,6 +206,7 @@ export async function executarCiclo(opcoes = {}) {
           estado.ignorados[chave] = { quando: agora, motivo: r.motivo };
           relatorio.ignorados.push({ chave, motivo: r.motivo });
         } else {
+          relatorio.postsProcessados++;
           const ids = [];
           for (const quad of r.quadros) {
             const jaPublicado = porOrigem.get(quad.origem);
@@ -239,7 +252,12 @@ export async function executarCiclo(opcoes = {}) {
       relatorio.publicados = catalogo.quadros.length;
     } catch (e) {
       relatorio.publicados = 0;
-      relatorio.erros.push({ etapa: 'publicacao', erro: String(e.message || e).slice(0, 300) });
+      const msg = String(e.message || e).slice(0, 300);
+      relatorio.erros.push({ etapa: 'publicacao', erro: msg });
+      const tipo = classificarFalha(msg);
+      if (tipo === 'credencial') {
+        relatorio.avisos.push('Gravacao falhou por credencial: o token do GitHub precisa ser trocado no projeto Vercel.');
+      }
     }
   }
   estado.ultimoCiclo = {
@@ -249,12 +267,20 @@ export async function executarCiclo(opcoes = {}) {
     total: catalogo.quadros.length,
     publicado: qc.ok,
     erros: relatorio.erros.length,
+    postsProcessados: relatorio.postsProcessados || 0,
+    limite,
+    duracaoSegundos: Math.round((Date.now() - inicio) / 1000),
   };
   await salvarEstado();
   await notificar('ig-prescricoes: ciclo concluido',
     'novos: ' + relatorio.novos + ' | total: ' + catalogo.quadros.length
     + ' | QC: ' + (qc.ok ? 'ok' : qc.problemas.length + ' achados')
-    + ' | erros: ' + relatorio.erros.length);
+    + ' | erros: ' + relatorio.erros.length
+    + ' | limite: ' + relatorio.limite
+    + ' | ' + relatorio.duracaoSegundos + 's'
+    + ((relatorio.avisos || []).length ? '\\n' + relatorio.avisos.join('\\n') : ''));
   relatorio.fim = new Date().toISOString();
+  relatorio.duracaoSegundos = Math.round((Date.now() - inicio) / 1000);
+  relatorio.avisos = [...new Set(relatorio.avisos || [])];
   return relatorio;
 }

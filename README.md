@@ -213,3 +213,13 @@ Para incluir outra conta: `vercel env add CONTAS_IG --value 'conta1,conta2' ...`
   de sinais ainda identifica receita (`Rp/`, caso clinico, `Sig.`, `baseado em`).
 - O QC trava a publicacao se sobrar qualquer achado, e o post **nao** e marcado como processado:
   o ciclo seguinte tenta de novo.
+
+## Duas fontes de visao (o agente nao para quando uma cota acaba)
+
+A cadeia de OCR e: **Gemini (3 chaves em rodizio) -> MiniMax -> Ollama** (este ultimo so com modelo com visao).
+
+- O Gemini e o provedor principal: `GEMINI_API_KEYS` (3 chaves) em rodizio + modelos de reserva.
+  A cota gratuita devolve 503/429 com frequencia, e o post **nao** fica marcado como processado: volta no ciclo seguinte.
+- O MiniMax (`MINIMAX_API_KEY`, modelo `MiniMax-M3.1-Flash`) e a reserva: ~60 s por slide, JSON limpo.
+  O parser foi feito para aceitar os dois estilos de transcricao (rotulo colado no valor, como o Gemini devolve,
+  e rotulo em linha propria, como o MiniMax devolve) - os dois estao em `testes/fixtures/`.

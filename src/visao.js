@@ -46,13 +46,15 @@ function extrairObjeto(texto) {
   return { linhas, itens };
 }
 
-async function comGeminiModelo(modelo, buffer, mime, cfg) {
+async function comGeminiModelo(modelo, buffer, mime, cfg, indiceChave = 0) {
   const base = String(cfg.geminiBase || 'https://generativelanguage.googleapis.com').replace(/\/$/, '');
   const url = base + '/v1beta/models/'
     + encodeURIComponent(modelo) + ':generateContent';
+  const chaves = cfg.geminiKeys && cfg.geminiKeys.length ? cfg.geminiKeys : [cfg.geminiKey];
+  const chave = chaves[indiceChave % chaves.length];
   const r = await fetch(url, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-goog-api-key': cfg.geminiKey },
+    headers: { 'content-type': 'application/json', 'x-goog-api-key': chave },
     body: JSON.stringify({
       contents: [{
         role: 'user',
@@ -85,17 +87,22 @@ async function comGeminiModelo(modelo, buffer, mime, cfg) {
 const MODELOS_FALLBACK = ['gemini-3.5-flash', 'gemini-3.7-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite'];
 const TEMPORARIO = /Gemini (429|500|502|503|504)/;
 
+// Com varias chaves do Gemini a cotaima da conta e multiplicada: cada tentativa
+// usa a chave seguinte (rodizio), e um 503 de uma chave nao mata o slide.
 async function comGemini(buffer, mime, cfg) {
   const lista = [...new Set([cfg.geminiModel, ...(cfg.geminiFallbacks || MODELOS_FALLBACK)].filter(Boolean))];
+  const chaves = cfg.geminiKeys && cfg.geminiKeys.length ? cfg.geminiKeys : [cfg.geminiKey];
   let ultimo;
+  let tentativa = 0;
   for (const modelo of lista) {
-    for (let tentativa = 1; tentativa <= 3; tentativa++) {
+    for (let t = 1; t <= 2; t++) {
       try {
-        return await comGeminiModelo(modelo, buffer, mime, cfg);
+        return await comGeminiModelo(modelo, buffer, mime, cfg, tentativa);
       } catch (e) {
         ultimo = e;
+        tentativa++;
         if (!TEMPORARIO.test(String(e.message || ''))) break;
-        await new Promise((r) => setTimeout(r, 1500 * tentativa));
+        await new Promise((r) => setTimeout(r, 1200 * t));
       }
     }
   }
@@ -140,7 +147,7 @@ export async function transcreverImagem(buffer, mime = 'image/jpeg', cfg = confi
       if (!cfg.ollamaKey) throw e;
     }
   }
-  if (cfg.ollamaKey) {
+  if (cfg.ollamaKey && cfg.ollamaVisao) {
     const r = await comOllama(buffer, cfg);
     return { ...r, provedor: 'ollama:' + cfg.ollamaModel };
   }

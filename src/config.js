@@ -61,6 +61,7 @@ export function config() {
     maxSlidesPorPost: Number(env('MAX_SLIDES_POR_POST', '14')),
     ocrConcorrencia: Number(env('OCR_CONCORRENCIA', '2')),
     ocrPausaMs: Number(env('OCR_PAUSA_MS', '400')),
+    postoSegundosMax: Number(env('POSTO_SEGUNDOS_MAX', '300')),
    Verbose: false,
   };
 }

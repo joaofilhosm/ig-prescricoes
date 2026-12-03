@@ -2,6 +2,7 @@
 // (src/normalizar.js). Isso mantem a transcricao auditavel e evita invencao.
 
 import { config } from './config.js';
+import { comMiniMax } from './visao-minimax.js';
 
 export const PROMPT_OCR = [
   'Voce transcreve imagens de slides de prescricao medica.',
@@ -142,26 +143,36 @@ async function comOllama(buffer, cfg) {
 
 // Transcreve uma imagem. Devolve {linhas, provedor}.
 export async function transcreverImagem(buffer, mime = 'image/jpeg', cfg = config()) {
-  let erroGemini = null;
+  const erros = [];
   if (cfg.geminiKey) {
     try {
       const r = await comGemini(buffer, mime, cfg);
       return { ...r, provedor: 'gemini:' + cfg.geminiModel };
     } catch (e) {
-      erroGemini = e;
+      erros.push(e);
     }
   }
+  // reserva 1: MiniMax (mesma chave da sua conta, outra cota)
+  if (cfg.minimaxKey) {
+    try {
+      const texto = await comMiniMax(buffer, mime, cfg);
+      return { ...extrairObjeto(texto), provedor: 'minimax:' + cfg.minimaxModel };
+    } catch (e) {
+      erros.push(e);
+    }
+  }
+  // reserva 2: Ollama (so se o modelo tiver visao)
   if (cfg.ollamaKey && cfg.ollamaVisao) {
     try {
       const r = await comOllama(buffer, cfg);
       return { ...r, provedor: 'ollama:' + cfg.ollamaModel };
     } catch (e) {
-      if (!erroGemini) throw e;
+      erros.push(e);
     }
   }
-  // sem provedor de reserva, o erro original (do Gemini) e o que importa
-  if (erroGemini) throw erroGemini;
-  throw new Error('Nenhum provedor de visao configurado (GEMINI_API_KEY ou OLLAMA_API_KEY).');
+  // sem reserva valida, o erro do provedor principal e o que importa
+  if (erros.length) throw erros[0];
+  throw new Error('Nenhum provedor de visao configurado (GEMINI_API_KEY, MINIMAX_API_KEY ou OLLAMA_API_KEY).');
 }
 
 export async function baixarImagem(url, timeoutMs = 30000) {

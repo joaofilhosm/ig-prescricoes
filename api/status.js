@@ -1,6 +1,7 @@
 import { config as appConfig, fonteDisponivel, visaoDisponivel, armazenamentoDisponivel } from '../src/config.js';
 import { lerEstado } from '../src/estado.js';
 import { lerToken } from '../src/meta-token.js';
+import { descreverRitmo } from '../src/ritmo.js';
 import { ler } from '../src/store/index.js';
 
 export const config = { maxDuration: 30 };
@@ -34,6 +35,7 @@ export default async function handler(req, res) {
       itens: (catalogo.quadros || []).length,
       indice: (catalogo.indice || []).length,
     },
+    ritmo: descreverRitmo(estado, cfg),
     estado: estado ? {
       ultimoCiclo: estado.ultimoCiclo,
       processados: Object.keys(estado.processados || {}).length,

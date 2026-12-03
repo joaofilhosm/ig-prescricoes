@@ -139,18 +139,25 @@ async function comOllama(buffer, cfg) {
 
 // Transcreve uma imagem. Devolve {linhas, provedor}.
 export async function transcreverImagem(buffer, mime = 'image/jpeg', cfg = config()) {
+  let erroGemini = null;
   if (cfg.geminiKey) {
     try {
       const r = await comGemini(buffer, mime, cfg);
       return { ...r, provedor: 'gemini:' + cfg.geminiModel };
     } catch (e) {
-      if (!cfg.ollamaKey) throw e;
+      erroGemini = e;
     }
   }
   if (cfg.ollamaKey && cfg.ollamaVisao) {
-    const r = await comOllama(buffer, cfg);
-    return { ...r, provedor: 'ollama:' + cfg.ollamaModel };
+    try {
+      const r = await comOllama(buffer, cfg);
+      return { ...r, provedor: 'ollama:' + cfg.ollamaModel };
+    } catch (e) {
+      if (!erroGemini) throw e;
+    }
   }
+  // sem provedor de reserva, o erro original (do Gemini) e o que importa
+  if (erroGemini) throw erroGemini;
   throw new Error('Nenhum provedor de visao configurado (GEMINI_API_KEY ou OLLAMA_API_KEY).');
 }
 

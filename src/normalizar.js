@@ -125,6 +125,8 @@ function valorAposRotulo(linhas, reRotulo, limites, continua) {
   return { valor: '', indice: -1 };
 }
 
+const LIMITE_ANTECEDENTE = [/^idade\b/i, /^caso\s+cl/i, /^rp\b/i, /^baseado\s+em/i, /^aten[cç][aã]o/i, /^orienta/i];
+const LIMITE_IDADE = [/^caso\s+cl/i, /^rp\b/i, /^baseado\s+em/i, /^aten[cç][aã]o/i, /^orienta/i];
 const LIMITE_CAMPO = [/^rp\b/i, /^aten[cç][aã]o\b/i, /^@/i, /^comente\b/i, /^baseado\s+em\b/i, /assinatura\s+e\s+carimbo/i];
 const LIMITE_CASO = [/^rp\b/i, /^aten[cç][aã]o\b/i, /^@/i, /^comente\b/i];
 
@@ -206,10 +208,13 @@ export function extrairPost(blocoOuSlides) {
   const slideRp = blocos.find((b) => b.linhas.some((l) => /^rp\b/i.test(l)));
   const linhasRp = slideRp ? slideRp.linhas : [];
   const tituloBruto = acharTitulo(blocos);
+  // o rotulo pode vir na propria linha (MiniMax) ou colado no valor (Gemini)
   const antecedentes = cortarAntesDeIdade(
-    valorAposRotulo(todas, /^antecedente\b[:\s]*(.*)$/i, LIMITE_CAMPO).valor,
+    valorAposRotulo(todas, /^antecedente\b[:\s]*(.*)$/i, LIMITE_ANTECEDENTE, true).valor,
   );
-  const idadePeso = valorAposRotulo(todas, /\bidade\s*[.·•]?\s*peso\b[:\s]*(.*)$/i, LIMITE_CAMPO).valor;
+  const idadePeso = valorAposRotulo(
+    todas, /\bidade\s*[.·•]?\s*peso\b[:\s]*(.*)$/i, LIMITE_IDADE, true,
+  ).valor;
   const casoClinico = valorAposRotulo(todas, /^caso\s+cl[ií]nico\b[:\s]*(.*)$/i, LIMITE_CASO).valor;
   const atencao = valorAposRotulo(
     todas, /^aten[cç][aã]o\b[:\s]*(.*)$/i, [/^@/i, /^comente\b/i], true,

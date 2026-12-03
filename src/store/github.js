@@ -20,6 +20,14 @@ function headers(cfg) {
 }
 
 export async function ler(nome, cfg = config()) {
+  // Repositorio publico: leitura sem token (raw). Com token: API (permite repo privado).
+  if (!cfg.githubToken) {
+    const raw = cfg.githubRawBase + '/' + cfg.githubRepo + '/' + cfg.githubBranch + '/' + caminho(nome);
+    const rr = await fetch(raw, { headers: { 'user-agent': 'ig-prescricoes' } });
+    if (rr.status === 404) return null;
+    if (!rr.ok) throw new Error('GitHub raw ' + rr.status + ': ' + raw.slice(0, 160));
+    return rr.text();
+  }
   const url = apiBase(cfg) + '/repos/' + cfg.githubRepo + '/contents/' + caminho(nome)
     + '?ref=' + encodeURIComponent(cfg.githubBranch);
   const r = await fetch(url, { headers: headers(cfg) });

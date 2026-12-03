@@ -55,10 +55,24 @@ export function ehPediatrico(titulo, conteudo, especialidade) {
   return false;
 }
 
+// Quantidade de packaging ou periodicidade no fim da linha do item.
+// O OCR costuma perder o pontilhado, entao a separacao tambem e feita pelo texto.
+const RE_QUANTIDADE = /(?:#\d+\s+)?(?:frascos?|caixas?|comprimidos?|c[aá]psulas?|saches?|ampolas?|blisters?|unidades?)\b|(?:semanal|diar[ií]ri[oa]?|diariamente|[aà]\s+noite|a\s+cada\s+\d+\s+horas?|por\s+\d+\s+dias?|em\s+\d+\s+dias?|na\s+consulta|no\s+retorno|em\s+observa[cç][aã]o)\b/gi;
+
 function separarNomeQtd(texto) {
   const t = String(texto || '').trim();
   const m = t.match(/^(.+?)\s*(?:[.\u2026]\s*){3,}(\S.*)$/) || t.match(/^(.+?)\s{4,}(\S.*)$/);
   if (m) return { nome: m[1].trim(), qtd: m[2].trim() };
+  // sem pontilhado: pega a ultima ocorrencia de quantidade/frequencia
+  RE_QUANTIDADE.lastIndex = 0;
+  let ultimo = null;
+  let achado;
+  while ((achado = RE_QUANTIDADE.exec(t)) !== null) ultimo = achado;
+  if (ultimo && ultimo.index > 3) {
+    const nome = t.slice(0, ultimo.index).replace(/[.\u2026\s]+$/, '').trim();
+    const qtd = t.slice(ultimo.index).trim();
+    if (nome) return { nome, qtd };
+  }
   return { nome: t, qtd: '' };
 }
 
@@ -67,11 +81,17 @@ function parseItens(linhas) {
   let atual = null;
   let dentro = false;
   for (const bruto of linhas) {
-    const l = String(bruto || '').trim();
+    let l = String(bruto || '').trim();
     if (!l) continue;
-    if (/^rp\s*\/?$/i.test(l)) { dentro = true; continue; }
+    // o OCR costuma colar o marcador "Rp/" na mesma linha do selo
+    if (/^rp\s*\/?\b/i.test(l)) {
+      dentro = true;
+      l = l.replace(/^rp\s*\/?\s*/i, '').trim();
+      if (!l) continue;
+    }
     if (!dentro) continue;
     if (/^aten[cç][aã]o\b/i.test(l)) break;
+    if (/^baseado\s+em\b/i.test(l) || /assinatura\s+e\s+carimbo/i.test(l)) break;
     const num = l.match(/^(\d{1,2})[.)]\s+(.*)$/);
     if (num) {
       const { nome, qtd } = separarNomeQtd(num[2]);
@@ -86,13 +106,13 @@ function parseItens(linhas) {
   return itens;
 }
 
-function valorAposRotulo(linhas, reRotulo, limites) {
+function valorAposRotulo(linhas, reRotulo, limites, continua) {
   for (let i = 0; i < linhas.length; i++) {
     const m = linhas[i].match(reRotulo);
     if (!m) continue;
     const resto = (m[1] || '').trim();
-    if (resto) return { valor: resto, indice: i };
-    const partes = [];
+    if (resto && !continua) return { valor: resto, indice: i };
+    const partes = resto ? [resto] : [];
     for (let j = i + 1; j < linhas.length; j++) {
       const prox = linhas[j];
       if (limites.some((re) => re.test(prox))) break;
@@ -103,8 +123,8 @@ function valorAposRotulo(linhas, reRotulo, limites) {
   return { valor: '', indice: -1 };
 }
 
-const LIMITE_CAMPO = [/^rp\s*\/?$/i, /^aten[cç][aã]o\b/i, /^@/i, /^comente\b/i, /^baseado\s+em\b/i];
-const LIMITE_CASO = [/^rp\s*\/?$/i, /^aten[cç][aã]o\b/i, /^@/i, /^comente\b/i];
+const LIMITE_CAMPO = [/^rp\b/i, /^aten[cç][aã]o\b/i, /^@/i, /^comente\b/i, /^baseado\s+em\b/i, /assinatura\s+e\s+carimbo/i];
+const LIMITE_CASO = [/^rp\b/i, /^aten[cç][aã]o\b/i, /^@/i, /^comente\b/i];
 
 function acharEspecialidade(linhas) {
   for (const l of linhas) {
@@ -122,6 +142,12 @@ function acharEspecialidade(linhas) {
   return '';
 }
 
+function cortarAntes(texto, re) {
+  const t = String(texto || '');
+  const m = t.match(re);
+  return (m ? t.slice(0, m.index) : t).trim();
+}
+
 function acharCategoria(linhas) {
   for (const l of linhas) {
     const m = l.match(/[.·•]\s*(Prescri[cç][aã]o|Conduta|Orienta[cç][aã]o)\s*$/i);
@@ -132,27 +158,48 @@ function acharCategoria(linhas) {
 
 function acharSelo(linhas) {
   for (const l of linhas) {
-    const m = l.match(/^\s*(VO|IV|IM|SC|EV|ORAL|TOP|INAL|RET|VO\s*[.·•].*)\s*$/i);
-    if (m && l === l.toUpperCase()) return l.trim();
+    const limpo = String(l || '').replace(/^rp\s*\/?\s*/i, '').trim();
+    const m = limpo.match(/^(VO|IV|IM|SC|EV|ORAL|TOP|INAL|RET)(?:\s*[.·•]\s*[A-ZÀ-Ú0-9 ]+)?$/i);
+    if (m && limpo === limpo.toUpperCase()) return limpo;
   }
   return '';
 }
 
 // Extrai os campos do carrossel a partir do OCR (linhas por slide).
+// Os itens de receita vem estruturados da visao; se nao vierem, caem no parse das linhas.
 export function extrairPost(slides) {
   const blocos = (slides || []).map((s) => ({
     n: s.n,
     linhas: (s.linhas || []).map((l) => String(l || '').trim()).filter(Boolean),
+    itens: s.itens || [],
   }));
   const todas = blocos.flatMap((b) => b.linhas);
-  const slideRp = blocos.find((b) => b.linhas.some((l) => /^rp\s*\/?$/i.test(l)));
+  const slideRp = blocos.find((b) => b.linhas.some((l) => /^rp\b/i.test(l)));
   const linhasRp = slideRp ? slideRp.linhas : [];
   const tituloBruto = acharTitulo(blocos);
-  const antecedentes = valorAposRotulo(todas, /^antecedente\b[:\s]*(.*)$/i, LIMITE_CAMPO).valor;
-  const idadePeso = valorAposRotulo(todas, /^idade\s*[.·•]?\s*peso\b[:\s]*(.*)$/i, LIMITE_CAMPO).valor;
+  const antecedentes = cortarAntesDeIdade(
+    valorAposRotulo(todas, /^antecedente\b[:\s]*(.*)$/i, LIMITE_CAMPO).valor,
+  );
+  const idadePeso = valorAposRotulo(todas, /\bidade\s*[.·•]?\s*peso\b[:\s]*(.*)$/i, LIMITE_CAMPO).valor;
   const casoClinico = valorAposRotulo(todas, /^caso\s+cl[ií]nico\b[:\s]*(.*)$/i, LIMITE_CASO).valor;
-  const atencao = valorAposRotulo(todas, /^aten[cç][aã]o\b[:\s]*(.*)$/i, [/^@/i, /^comente\b/i]).valor;
-  const base = valorAposRotulo(todas, /^baseado\s+em\b[:\s]*(.*)$/i, LIMITE_CAMPO).valor;
+  const atencao = valorAposRotulo(
+    todas, /^aten[cç][aã]o\b[:\s]*(.*)$/i, [/^@/i, /^comente\b/i], true,
+  ).valor;
+  const base = cortarAntes(
+    valorAposRotulo(todas, /^baseado\s+em\b[:\s]*(.*)$/i, LIMITE_CAMPO).valor,
+    /\s+(ASSINATURA\s+E\s+CARIMBO|ATEN[CÇ][AÃ]O|@)/i,
+  );
+  const estruturados = blocos.flatMap((b) => b.itens)
+    .filter((i) => i && String(i.nome || '').trim())
+    .map((i, k) => ({
+      ordem: k + 1,
+      nome: String(i.nome || '').replace(/^\s*\d{1,2}[.)]\s*/, '').trim(),
+      qtd: String(i.qtd || i.quantidade || '').trim(),
+      posologia: Array.isArray(i.posologia)
+        ? i.posologia.map((p) => String(p).trim()).filter(Boolean)
+        : (String(i.posologia || '').trim() ? [String(i.posologia).trim()] : []),
+    }));
+  const dasLinhas = parseItens(linhasRp);
   return {
     titulo: tituloBruto,
     especialidade: acharEspecialidade(todas),
@@ -163,8 +210,17 @@ export function extrairPost(slides) {
     casoClinico,
     atencao,
     base,
-    itens: parseItens(linhasRp),
+    // as linhas mandam: a saida estruturada do modelo entra so como reserva
+    itens: dasLinhas.length ? dasLinhas : estruturados,
+    ocr: todas,
   };
+}
+
+// O OCR costuma colar o rotulo de idade/peso na mesma linha do antecedente.
+function cortarAntesDeIdade(texto) {
+  const t = String(texto || '');
+  const i = t.search(/\bidade\s*[.·•]?\s*peso\b/i);
+  return (i > 0 ? t.slice(0, i) : t).trim();
 }
 
 // Monta o texto da receita no formato do PlantaoN:
@@ -225,5 +281,6 @@ export function normalizarPost(ext, meta) {
     origem: meta.permalink || '',
     autor: meta.autor || '',
     data: meta.data || '',
+    ocr: meta.ocr || [],
   };
 }

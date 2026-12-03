@@ -1,0 +1,54 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "version": 2,
+  "outputDirectory": "public",
+  "functions": {
+    "api/ingest.js": {
+      "maxDuration": 300
+    },
+    "api/*.js": {
+      "maxDuration": 60,
+      "includeFiles": "dados/**"
+    }
+  },
+  "crons": [
+    {
+      "path": "/api/ingest",
+      "schedule": "17 9 * * *"
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/mcp",
+      "destination": "/api/mcp"
+    },
+    {
+      "source": "/catalogo",
+      "destination": "/api/catalog"
+    },
+    {
+      "source": "/estado",
+      "destination": "/api/status"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "no-referrer"
+        },
+        {
+          "key": "Access-Control-Allow-Origin",
+          "value": "*"
+        }
+      ]
+    }
+  ],
+  "buildCommand": "npm run build"
+}

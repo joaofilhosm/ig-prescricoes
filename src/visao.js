@@ -47,7 +47,7 @@ function extrairObjeto(texto) {
   return { linhas, itens };
 }
 
-async function comGeminiModelo(modelo, buffer, mime, cfg, indiceChave = 0) {
+async function comGeminiModelo(modelo, buffer, mime, cfg, indiceChave = 0, prazoMs = 0) {
   const base = String(cfg.geminiBase || 'https://generativelanguage.googleapis.com').replace(/\/$/, '');
   const url = base + '/v1beta/models/'
     + encodeURIComponent(modelo) + ':generateContent';
@@ -56,6 +56,7 @@ async function comGeminiModelo(modelo, buffer, mime, cfg, indiceChave = 0) {
   const r = await fetch(url, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-goog-api-key': chave },
+    signal: prazoMs ? AbortSignal.timeout(prazoMs) : undefined,
     body: JSON.stringify({
       contents: [{
         role: 'user',
@@ -95,7 +96,13 @@ const PAUSA_COTA_MS = 10 * 60 * 1000;
 
 // Com varias chaves do Gemini a cotaima da conta e multiplicada: cada tentativa
 // usa a chave seguinte (rodizio), e um 503 de uma chave nao mata o slide.
-async function comGemini(buffer, mime, cfg) {
+function restanteMs(prazo) {
+  if (!prazo) return 0;
+  const ms = prazo - Date.now();
+  return ms > 500 ? ms : 500;
+}
+
+async function comGemini(buffer, mime, cfg, prazo) {
   if (Date.now() < cotaExpiradaAte) {
     throw new Error('Gemini indisponivel (cota) ate ' + new Date(cotaExpiradaAte).toISOString());
   }
@@ -106,7 +113,7 @@ async function comGemini(buffer, mime, cfg) {
   for (const modelo of lista) {
     for (let t = 1; t <= 2; t++) {
       try {
-        return await comGeminiModelo(modelo, buffer, mime, cfg, tentativa);
+        return await comGeminiModelo(modelo, buffer, mime, cfg, tentativa, restanteMs(prazo));
       } catch (e) {
         ultimo = e;
         tentativa++;
@@ -125,7 +132,7 @@ async function comGemini(buffer, mime, cfg) {
   throw ultimo || new Error('Gemini indisponivel');
 }
 
-async function comOllama(buffer, cfg) {
+async function comOllama(buffer, cfg, prazo) {
   const base = String(cfg.ollamaBase || '').replace(/\/$/, '');
   const r = await fetch(base + '/api/chat', {
     method: 'POST',
@@ -133,6 +140,7 @@ async function comOllama(buffer, cfg) {
       'content-type': 'application/json',
       authorization: 'Bearer ' + cfg.ollamaKey,
     },
+    signal: prazo ? AbortSignal.timeout(Math.max(1000, prazo - Date.now())) : undefined,
     body: JSON.stringify({
       model: cfg.ollamaModel,
       stream: false,
@@ -154,32 +162,36 @@ async function comOllama(buffer, cfg) {
 }
 
 // Transcreve uma imagem. Devolve {linhas, provedor}.
-export async function transcreverImagem(buffer, mime = 'image/jpeg', cfg = config()) {
+export async function transcreverImagem(buffer, mime = 'image/jpeg', cfg = config(), prazo = 0) {
   const erros = [];
+  const avisos = [];
   if (cfg.geminiKey) {
     try {
-      const r = await comGemini(buffer, mime, cfg);
-      return { ...r, provedor: 'gemini:' + cfg.geminiModel };
+      const r = await comGemini(buffer, mime, cfg, prazo);
+      return { ...r, provedor: 'gemini:' + cfg.geminiModel, avisos };
     } catch (e) {
       erros.push(e);
+      avisos.push('gemini: ' + String(e.message || e).slice(0, 160));
     }
   }
   // reserva 1: MiniMax (mesma chave da sua conta, outra cota)
   if (cfg.minimaxKey) {
     try {
-      const texto = await comMiniMax(buffer, mime, cfg);
-      return { ...extrairObjeto(texto), provedor: 'minimax:' + cfg.minimaxModel };
+      const texto = await comMiniMax(buffer, mime, cfg, prazo);
+      return { ...extrairObjeto(texto), provedor: 'minimax:' + cfg.minimaxModel, avisos };
     } catch (e) {
       erros.push(e);
+      avisos.push('minimax: ' + String(e.message || e).slice(0, 160));
     }
   }
   // reserva 2: Ollama (so se o modelo tiver visao)
   if (cfg.ollamaKey && cfg.ollamaVisao) {
     try {
-      const r = await comOllama(buffer, cfg);
-      return { ...r, provedor: 'ollama:' + cfg.ollamaModel };
+      const r = await comOllama(buffer, cfg, prazo);
+      return { ...r, provedor: 'ollama:' + cfg.ollamaModel, avisos };
     } catch (e) {
       erros.push(e);
+      avisos.push('ollama: ' + String(e.message || e).slice(0, 160));
     }
   }
   // sem reserva valida, o erro do provedor principal e o que importa

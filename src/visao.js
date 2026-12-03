@@ -2,18 +2,10 @@
 // (src/normalizar.js). Isso mantem a transcricao auditavel e evita invencao.
 
 import { config } from './config.js';
+import { PROMPT_OCR } from './prompt-ocr.js';
 import { comMiniMax } from './visao-minimax.js';
 
-export const PROMPT_OCR = [
-  'Voce transcreve imagens de slides de prescricao medica.',
-  'Transcreva TODO o texto visivel, na ordem de leitura (de cima para baixo, da esquerda para a direita).',
-  'Preserve exatamente: maiusculas, acentuacao, numeros, unidades, dosagens, abreviaturas, parenteses e pontuacao.',
-  'Nao resuma, nao interprete, nao corrija, nao traduza, nao complete o que nao esta legivel.',
-  'Cada elemento de "linhas" e uma linha do slide, na ordem.',
-  'Mantenha os pontos pontilhados que separam o nome do remedio da quantidade.',
-  'Nao extraia nem resuma em campos separados: devolva apenas as linhas, na ordem.',
-  'Responda somente JSON no formato {"linhas": [...]}.',
-].join(' ');
+export { PROMPT_OCR } from './prompt-ocr.js';
 
 const SCHEMA = {
   type: 'object',

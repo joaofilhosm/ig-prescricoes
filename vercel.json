@@ -4,7 +4,7 @@
   "outputDirectory": "public",
   "functions": {
     "api/ingest.js": {
-      "maxDuration": 300
+      "maxDuration": 800
     },
     "api/*.js": {
       "maxDuration": 60,
@@ -14,7 +14,7 @@
   "crons": [
     {
       "path": "/api/ingest",
-      "schedule": "17 9 * * *"
+      "schedule": "13 */2 * * *"
     }
   ],
   "rewrites": [

@@ -88,9 +88,17 @@ async function comGeminiModelo(modelo, buffer, mime, cfg, indiceChave = 0) {
 const MODELOS_FALLBACK = ['gemini-3.5-flash', 'gemini-3.7-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite'];
 const TEMPORARIO = /Gemini (429|500|502|503|504)/;
 
+// Quando a cota do Gemini acaba (429/503 repetidos), o agente para de insistir
+// e cai direto no provedor de reserva ate a cota se repor.
+let cotaExpiradaAte = 0;
+const PAUSA_COTA_MS = 10 * 60 * 1000;
+
 // Com varias chaves do Gemini a cotaima da conta e multiplicada: cada tentativa
 // usa a chave seguinte (rodizio), e um 503 de uma chave nao mata o slide.
 async function comGemini(buffer, mime, cfg) {
+  if (Date.now() < cotaExpiradaAte) {
+    throw new Error('Gemini indisponivel (cota) ate ' + new Date(cotaExpiradaAte).toISOString());
+  }
   const lista = [...new Set([cfg.geminiModel, ...(cfg.geminiFallbacks || MODELOS_FALLBACK)].filter(Boolean))];
   const chaves = cfg.geminiKeys && cfg.geminiKeys.length ? cfg.geminiKeys : [cfg.geminiKey];
   let ultimo;
@@ -106,6 +114,10 @@ async function comGemini(buffer, mime, cfg) {
         if (!TEMPORARIO.test(msg)) break;
         // 429 (cota) espera mais que 503 (instabilidade)
         const espera = msg.includes('429') ? 4000 : 1200;
+        // cota esgotada em todos os modelos: marca a pausa e vai pro reserva
+        if (msg.includes('429') || msg.includes('503')) {
+          cotaExpiradaAte = Date.now() + PAUSA_COTA_MS;
+        }
         await new Promise((r) => setTimeout(r, espera * t));
       }
     }

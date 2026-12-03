@@ -49,7 +49,7 @@ function sobeServidor() {
       req.on('data', (c) => { bruto += c; });
       return req.on('end', () => {
         chamadasGemini++;
-        const slide = chamadasGemini === 1 ? FIXTURE.slides[0] : FIXTURE.slides[1];
+        const slide = FIXTURE.slides[(chamadasGemini - 1) % FIXTURE.slides.length];
         res.setHeader('content-type', 'application/json');
         res.end(JSON.stringify({
           candidates: [{ content: { parts: [{ text: JSON.stringify({ linhas: slide.linhas }) }] } }],

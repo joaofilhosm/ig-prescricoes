@@ -5,9 +5,11 @@ import * as github from './github.js';
 import * as blob from './blob.js';
 
 export function loja(cfg = config()) {
-  if (cfg.githubToken) return { nome: 'github', ...github };
+  // Leitura do catalogo publico funciona sem token; gravar exige GITHUB_TOKEN
+  // (repo privado) ou BLOB_READ_WRITE_TOKEN.
+  if (cfg.githubToken || cfg.githubRepo) return { nome: 'github', ...github };
   if (cfg.blobToken) return { nome: 'blob', ...blob };
-  throw new Error('Sem armazenamento: defina GITHUB_TOKEN ou BLOB_READ_WRITE_TOKEN.');
+  throw new Error('Sem armazenamento: defina GITHUB_REPO, GITHUB_TOKEN ou BLOB_READ_WRITE_TOKEN.');
 }
 
 export async function ler(nome, cfg = config()) {

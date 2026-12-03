@@ -3,7 +3,7 @@
 
 import { PROMPT_OCR } from './visao.js';
 
-export async function comMiniMax(buffer, mime, cfg) {
+export async function comMiniMax(buffer, mime, cfg, prazo) {
   const base = String(cfg.minimaxBase || 'https://api.minimax.io').replace(/\/$/, '');
   const r = await fetch(base + '/v1/chat/completions', {
     method: 'POST',
@@ -21,7 +21,9 @@ export async function comMiniMax(buffer, mime, cfg) {
         ],
       }],
     }),
-    signal: AbortSignal.timeout(Number(cfg.minimaxTimeoutMs || 180000)),
+    signal: prazo
+      ? AbortSignal.timeout(Math.max(1000, Math.min(Number(cfg.minimaxTimeoutMs || 120000), prazo - Date.now())))
+      : AbortSignal.timeout(Number(cfg.minimaxTimeoutMs || 120000)),
   });
   if (!r.ok) {
     const erro = await r.text().catch(() => '');

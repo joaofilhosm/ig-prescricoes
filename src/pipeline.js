@@ -5,6 +5,7 @@ import { config } from './config.js';
 import { coletarPosts } from './fontes/index.js';
 import { calcularLimite } from './ritmo.js';
 import { classificarFalha, orientacao } from './vigia.js';
+import { marcarCotaExpirada, lerCotaExpirada } from './visao.js';
 import { transcreverImagem, baixarImagem } from './visao.js';
 import { detectarPadrao } from './detectar.js';
 import { extrairPost, extrairPrescricoes, normalizarPost } from './normalizar.js';
@@ -185,6 +186,10 @@ export async function executarCiclo(opcoes = {}) {
     avisos: [],
   };
   const estado = await lerEstado(cfg);
+  // a pausa de cota do Gemini sobrevive a partida nova (实例 nova = nova lambda)
+  if (estado.cotaExpiradaAte && Number(estado.cotaExpiradaAte) > Date.now()) {
+    marcarCotaExpirada(Number(estado.cotaExpiradaAte));
+  }
   // o agente regula o proprio ritmo: quantos posts cabe no tempo da funcao
   const limite = Number(opcoes.limite || calcularLimite(estado, cfg));
   relatorio.limite = limite;
@@ -313,6 +318,7 @@ export async function executarCiclo(opcoes = {}) {
     limite,
     duracaoSegundos: Math.round((Date.now() - inicio) / 1000),
   };
+  if (lerCotaExpirada()) estado.cotaExpiradaAte = lerCotaExpirada();
   await salvarEstado();
   await notificar('ig-prescricoes: ciclo concluido',
     'novos: ' + relatorio.novos + ' | total: ' + catalogo.quadros.length

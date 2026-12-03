@@ -107,3 +107,31 @@ vercel dev
 O material transcrito e de outro profissional. Por isso o catalogo guarda **proveniencia
 completa** (autor, permalink, referencia) e nao reproduz a assinatura nem o carimbo do slide
 original: o conteudo clinico entra no formato do PlantaoN, com a fonte declarada.
+
+## Estado atual (2026-12-03)
+
+- Publicado em https://ig-prescricoes.vercel.app (projeto Vercel ig-prescricoes, time jsdmf).
+- Catalogo em github.com/joaofilhosm/ig-prescricoes-catalogo (publico). O codigo fica em github.com/joaofilhosm/ig-prescricoes.
+- **Validado de ponta a ponta em producao**: um slide real do @patoresumida entrou pela fila manual, foi transcrito (Gemini 3.5 Flash), reconhecido pelo molde, convertido em quadro, passou no QC sem achados e foi publicado no catalogo, que passou a responder em /api/catalog e pelo MCP (prescricoes_buscar). O item de teste foi removido depois, para o catalogo comecar limpo.
+- **Falta um valor: META_ACCESS_TOKEN** (token de longa duracao do Graph API da conta @joaosmfilho). Sem ele o agente nao consegue enumerar os posts do @patoresumida: o instagram-mcp so le a conta conectada, e o Instagram bloqueia leitura sem login. Com o token, a fonte graph (Instagram Business Discovery) faz a coleta sozinha.
+- Enquanto isso, a fila manual (POST /api/fontes) permite backfill pontual de qualquer post cujas URLs de imagem estejam disponiveis.
+
+### Como o token do Graph entra
+
+1. Em https://developers.facebook.com/tools/explorer, escolher o app do instagram-mcp e o usuario @joaosmfilho.
+2. Pedir as permissoes instagram_basic, pages_read_engagement e business_management.
+3. Gerar o token de longa duracao e configurar:
+
+    vercel env add META_ACCESS_TOKEN --value <token> --sensitive --environment production \
+      --project ig-prescricoes --scope jsdmf
+    vercel env add META_USER_ID --value 17841479768536394 --sensitive --environment production \
+      --project ig-prescricoes --scope jsdmf
+    vercel deploy --prod --yes --scope jsdmf
+
+Depois disso o cron diario (/api/ingest, 09:17 UTC) coleta, transcreve, valida e publica sem intervencao.
+
+## Notas de operacao
+
+- Mudanca de variavel de ambiente so vale a partir do proximo deploy.
+- O Gemini entra em 503 com frequencia no cota gratuita: a visao tenta o modelo principal e depois os de reserva (GEMINI_FALLBACKS), com novas tentativas. Um post que falhe fica registrado em estado.json e e refeito no ciclo seguinte.
+- O token do GitHub usado pelo agente (GITHUB_TOKEN) e um PAT com contents:write no repo do catalogo. Troque-o periodicamente.

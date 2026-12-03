@@ -188,3 +188,28 @@ configurado no projeto; sem ele, o ciclo continua funcionando, mas o token preci
   "ocr": ["...linhas brutas do slide..."]
 }
 ```
+
+## Perfis monitorados
+
+O agente le qualquer conta IG que o token conseguir alcancar via `business_discovery`
+(precisa ser conta Business ou Creator). Hoje:
+
+| Conta | Perfil | Observacao |
+| --- | --- | --- |
+| `patoresumida` | Patologia Resumida | molde com `Rp/`, assinatura e carimbo |
+| `oguiadeprescricao` | GPMED - O Guia de Prescricao Medica | casos clinicos em carrossel |
+| `medroutebr` | MEDRoute - Sua Rota na Medicina | casos em carrossel |
+| `fococlinico` | Foco Clinico - Medicina na Pratica | carrossel sem legenda |
+
+Para incluir outra conta: `vercel env add CONTAS_IG --value 'conta1,conta2' ...`.
+
+## O que o agente aprendeu com esses perfis
+
+- Um carrossel pode trazer **varias prescricoes** (uma por slide): o post de 9 receitas virou 9 quadros.
+- O mesmo caso pode ocupar **varios slides** (protocolo em etapas): esses viram um quadro so, com os itens encadeados.
+- O mesmo quadro pode aparecer em **posts diferentes**: o item existente absorve a nova prescricao como variante
+  (mesma convencao do `tambem em` do PlantaoN), sem duplicar titulo.
+- Ha variantes de molde sem `assinatura e carimbo` e sem `ANTECEDENTE`: o detector aceita quando o conjunto
+  de sinais ainda identifica receita (`Rp/`, caso clinico, `Sig.`, `baseado em`).
+- O QC trava a publicacao se sobrar qualquer achado, e o post **nao** e marcado como processado:
+  o ciclo seguinte tenta de novo.

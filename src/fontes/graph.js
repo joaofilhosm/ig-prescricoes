@@ -2,21 +2,23 @@
 // Exige conta IG Professional (Business ou Creator) e o alvo tambem professional.
 
 import { config } from '../config.js';
+import { lerToken } from '../meta-token.js';
 
 function graphUrl(cfg, path) {
   return 'https://graph.facebook.com/' + cfg.graphVersion + path;
 }
 
 export async function descobrirPosts(conta, cfg = config()) {
-  if (!cfg.metaToken || !cfg.metaUserId) {
-    throw new Error('META_ACCESS_TOKEN e META_USER_ID sao obrigatorios para a fonte graph.');
+  const token = await lerToken(cfg);
+  if (!token) {
+    throw new Error('Sem token do Meta: defina META_ACCESS_TOKEN ou faca a autorizacao em /api/auth/meta/start.');
   }
   const campos = 'id,caption,media_type,media_url,permalink,timestamp,'
     + 'children{id,media_type,media_url}';
   const posts = [];
   let url = graphUrl(cfg, '/' + cfg.metaUserId)
     + '?fields=' + encodeURIComponent('business_discovery.username(' + conta + '){media.limit(50){' + campos + '}}')
-    + '&access_token=' + encodeURIComponent(cfg.metaToken);
+    + '&access_token=' + encodeURIComponent(token);
   let paginas = 0;
   while (url && paginas < 40) {
     const r = await fetch(url);

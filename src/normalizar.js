@@ -92,6 +92,8 @@ function parseItens(linhas) {
     if (!dentro) continue;
     if (/^aten[cç][aã]o\b/i.test(l)) break;
     if (/^baseado\s+em\b/i.test(l) || /assinatura\s+e\s+carimbo/i.test(l)) break;
+    if (/^por\s+que\s+esta\s+conduta\b/i.test(l)) break;
+    if (/^orienta[cç][aã]o(?:es)?\s+ao\s+paciente\b/i.test(l)) break;
     const num = l.match(/^(\d{1,2})[.)]\s+(.*)$/);
     if (num) {
       const { nome, qtd } = separarNomeQtd(num[2]);
@@ -165,12 +167,39 @@ function acharSelo(linhas) {
   return '';
 }
 
+// O OCR pode devolver entidades HTML escapadas ("INF&#226;NCIA").
+export function decodificarEntidades(s) {
+  return String(s || '')
+    .replace(/&#x([0-9a-fA-F]+);/g, (m, h) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (m, d) => String.fromCodePoint(parseInt(d, 10)))
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&');
+}
+
+// Um slide do carrossel = uma prescricao (o molde traz caso clinico, receita,
+// atencao e assinatura na mesma imagem).
+export function extrairPrescricoes(slides) {
+  const saida = [];
+  for (const s of slides || []) {
+    const linhas = (s.linhas || []).map((l) => decodificarEntidades(l).trim()).filter(Boolean);
+    if (!linhas.some((l) => /^rp\s*\/?\b/i.test(l))) continue;
+    const ext = extrairPost({ n: s.n, linhas });
+    if (ext.itens.length) saida.push(ext);
+  }
+  return saida;
+}
+
 // Extrai os campos do carrossel a partir do OCR (linhas por slide).
 // Os itens de receita vem estruturados da visao; se nao vierem, caem no parse das linhas.
-export function extrairPost(slides) {
-  const blocos = (slides || []).map((s) => ({
+export function extrairPost(blocoOuSlides) {
+  const entrada = Array.isArray(blocoOuSlides) ? blocoOuSlides : [blocoOuSlides];
+  const blocos = entrada.map((s) => ({
     n: s.n,
-    linhas: (s.linhas || []).map((l) => String(l || '').trim()).filter(Boolean),
+    linhas: (s.linhas || []).map((l) => decodificarEntidades(l).trim()).filter(Boolean),
     itens: s.itens || [],
   }));
   const todas = blocos.flatMap((b) => b.linhas);
@@ -184,6 +213,10 @@ export function extrairPost(slides) {
   const casoClinico = valorAposRotulo(todas, /^caso\s+cl[ií]nico\b[:\s]*(.*)$/i, LIMITE_CASO).valor;
   const atencao = valorAposRotulo(
     todas, /^aten[cç][aã]o\b[:\s]*(.*)$/i, [/^@/i, /^comente\b/i], true,
+  ).valor;
+  const orientacoes = valorAposRotulo(
+    todas, /^orienta[cç][aã]o(?:es)?\s+ao\s+paciente\b[:\s]*(.*)$/i,
+    [/^@/i, /^comente\b/i, /^rp\b/i, /^aten[cç][aã]o\b/i], true,
   ).valor;
   const base = cortarAntes(
     valorAposRotulo(todas, /^baseado\s+em\b[:\s]*(.*)$/i, LIMITE_CAMPO).valor,
@@ -201,6 +234,7 @@ export function extrairPost(slides) {
     }));
   const dasLinhas = parseItens(linhasRp);
   return {
+    slide: blocos[0] ? blocos[0].n : 1,
     titulo: tituloBruto,
     especialidade: acharEspecialidade(todas),
     categoria: acharCategoria(todas),
@@ -209,6 +243,7 @@ export function extrairPost(slides) {
     idadePeso,
     casoClinico,
     atencao,
+    orientacoes,
     base,
     // as linhas mandam: a saida estruturada do modelo entra so como reserva
     itens: dasLinhas.length ? dasLinhas : estruturados,
@@ -238,7 +273,9 @@ export function montarRx(itens) {
 }
 
 export function normalizarPost(ext, meta) {
-  const tituloQuadro = caixaTitulo(ext.titulo);
+  // titulos de post ("Combo 5 em 1 · apostila 2 de 5") chegam com o separador virado em ponto
+  const tituloLimpo = String(ext.titulo || '').replace(/\\s+[.·]\\s+/g, ' · ').replace(/\\s*·\\s*$/, '').trim();
+  const tituloQuadro = caixaTitulo(tituloLimpo);
   const conteudo = [ext.antecedentes, ext.idadePeso, ext.casoClinico, ext.atencao, ext.base]
     .filter(Boolean).join(' ');
   const meds = ext.itens.map((i) => i.nome);
@@ -254,6 +291,7 @@ export function normalizarPost(ext, meta) {
   }
   const or = [];
   if (ext.atencao) or.push({ n: 'ATENÇÃO', rx: limparRx(ext.atencao) });
+  if (ext.orientacoes) or.push({ n: 'Orientações ao paciente', rx: limparRx(ext.orientacoes) });
   const tags = [ext.especialidade, tituloQuadro, ...meds, ext.antecedentes]
     .filter(Boolean).join(' ');
   const idBase = slug(tituloQuadro || ext.especialidade || 'quadro');

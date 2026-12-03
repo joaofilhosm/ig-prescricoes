@@ -125,5 +125,25 @@ export function validar(indice, quadros) {
     problema('item sem proveniencia', semFonte.slice(0, 8), semFonte.length);
   }
 
+  // 13. anti-alucinacao: cada item da receita tem de existir no OCR do slide
+  const digitos = (s) => norm(s).replace(/[^a-z0-9]+/g, '');
+  const semRastro = [];
+  for (const d of quadros || []) {
+    if (!Array.isArray(d.ocr) || !d.ocr.length) continue;
+    const alvo = digitos(d.ocr.join(' '));
+    for (const b of d.ps || []) {
+      for (const l of String(b.rx || '').split('\n')) {
+        const m = l.match(/^\s*\d+\.\s*(.+?)\s*-{3,}\s*(.+?)\s*$/);
+        if (!m) continue;
+        const nome = digitos(m[1]);
+        if (nome.length < 4) continue;
+        if (!alvo.includes(nome)) semRastro.push(d.id + ': ' + m[1].slice(0, 40));
+      }
+    }
+  }
+  if (semRastro.length) {
+    problema('item da receita sem rastro no OCR do slide', semRastro.slice(0, 6), semRastro.length);
+  }
+
   return { ok: problemas.length === 0, problemas };
 }

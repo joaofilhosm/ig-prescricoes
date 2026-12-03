@@ -34,3 +34,17 @@ test('descreverRitmo mostra o estado', () => {
   assert.equal(r.ultimoCiclo.posts, 3);
   assert.ok(r.limite >= 1);
 });
+
+
+import { prazoDoPost } from '../src/pipeline.js';
+
+test('o prazo do post respeita o limite por post e o orcamento da funcao', () => {
+  const cfg = { postoSegundosMax: 300 };
+  const inicio = Date.now();
+  const p1 = prazoDoPost(cfg, inicio, 800);
+  const sobra = Math.round((p1 - Date.now()) / 1000);
+  assert.ok(sobra <= 300 && sobra > 250, 'no comeco o prazo e o limite por post: ' + sobra);
+  const p2 = prazoDoPost(cfg, inicio - 700000, 800);
+  const sobra2 = Math.round((p2 - Date.now()) / 1000);
+  assert.ok(sobra2 <= 120, 'perto do fim da funcao o prazo encolhe: ' + sobra2);
+});

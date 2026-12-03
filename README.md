@@ -135,3 +135,56 @@ Depois disso o cron diario (/api/ingest, 09:17 UTC) coleta, transcreve, valida e
 - Mudanca de variavel de ambiente so vale a partir do proximo deploy.
 - O Gemini entra em 503 com frequencia no cota gratuita: a visao tenta o modelo principal e depois os de reserva (GEMINI_FALLBACKS), com novas tentativas. Um post que falhe fica registrado em estado.json e e refeito no ciclo seguinte.
 - O token do GitHub usado pelo agente (GITHUB_TOKEN) e um PAT com contents:write no repo do catalogo. Troque-o periodicamente.
+
+## Autorizacao do Meta (PKCE, feita uma vez)
+
+O projeto tem o fluxo OAuth pronto, com PKCE e callback proprio:
+
+- `GET /api/auth/meta/start` devolve a URL de autorizacao (tambem aceita `?redirecionar=1` e `?escopo=devtools`).
+- `GET /api/auth/meta/callback` troca o codigo pelo token e grava **cifrado** em `dados/meta-token.json`.
+
+Para registrar o redirect URI no app Meta (uma vez):
+
+1. Abrir https://developers.facebook.com/apps/1230464888924332
+2. Facebook Login > Configuracoes > Valid OAuth Redirect URIs
+3. Adicionar `https://ig-prescricoes.vercel.app/api/auth/meta/callback`
+4. Abrir https://ig-prescricoes.vercel.app/api/auth/meta/start?redirecionar=1 e aprovar o consentimento.
+
+Depois disso o cron diario coleta o @patoresumida sozinho. Para o MCP oficial da Meta
+(https://mcp.facebook.com/devtools), use `?escopo=devtools` na autorizacao e o cliente
+`scripts/devtools-mcp.mjs`.
+
+O token curto (1 hora) vira token de longa duracao (60 dias) quando `META_APP_SECRET` esta
+configurado no projeto; sem ele, o ciclo continua funcionando, mas o token precisa ser renovado.
+
+## Estado real (2026-12-03, depois da autorizacao)
+
+- **Token do Meta obtained**: autorizacao PKCE feita em `/api/auth/meta/start` -> `/api/auth/meta/callback`.
+  O token fica cifrado (AES-256-GCM) em `dados/meta-token.json` no repo do catalogo.
+- **Leitura funcionando**: `business_discovery` devolve os posts do @patoresumida (50 por pagina, com paginacao).
+- **Um carrossel pode ter varias prescricoes**: cada slide do molde e uma prescricao. O agente
+  segmenta por slide e publica um quadro por receita (o post de 9 receitas virou 9 quadros).
+- **Rotacao de chaves do Gemini**: `GEMINI_API_KEYS` (3 chaves) em rodizio, com modelos de reserva,
+  porque a cota gratuita entra em 503 com frequencia.
+- **Cron**: `/api/ingest` a cada 2 horas (09:13 e 11:13,Horario de Fortaleza: 06:13 e 08:13).
+- **QC**: 13 regras; so publica com zero achados (inclui trava anti-alucinacao: cada item da receita
+  precisa existir literalmente no OCR do slide).
+
+### Estrutura de um quadro publicado
+
+```json
+{
+  "id": "agitacao-grave",
+  "q": "Agitação grave",
+  "area": "Psiquiatria",
+  "ped": false,
+  "tipo": "prescricao",
+  "ps": [{ "n": "Psiquiatria · IM · CONTENÇÃO QUÍMICA",
+           "rx": "1. Haloperidol 5 mg/mL ------------ 1 ampola\nSig.: 5 mg (1 mL) IM." }],
+  "or": [{ "n": "ATENÇÃO", "rx": "Evitar haloperidol em intoxicação por estimulante..." }],
+  "origem": "https://www.instagram.com/p/DgWMSaxJc9a/#slide-1",
+  "autor": "patoresumida",
+  "base": "ABP, Agitação Psicomotora, 2019 · NICE",
+  "ocr": ["...linhas brutas do slide..."]
+}
+```

@@ -4,7 +4,7 @@
 import { norm } from './util.js';
 
 export const SINAIS = [
-  { chave: 'rp', re: /^rp\s*\/?\s*$/i, peso: 3, rotulo: 'marcador Rp/' },
+  { chave: 'rp', re: /^rp\s*\/?\b/i, peso: 3, rotulo: 'marcador Rp/' },
   { chave: 'assinatura', re: /assinatura\s+e\s+carimbo/i, peso: 3, rotulo: 'assinatura e carimbo' },
   { chave: 'antecedente', re: /^antecedente\b/i, peso: 2, rotulo: 'antecedente' },
   { chave: 'caso', re: /^caso\s+cl[ií]nico\b/i, peso: 2, rotulo: 'caso clínico' },
@@ -26,7 +26,7 @@ const CHROME = [
   /^aten[cç][aã]o\b/i,
   /^@/,
   /^comente\b/i,
-  /^rp\s*\/?$/i,
+  /^rp\s*\/?\b/i,
 ];
 
 export function ehChrome(linha) {

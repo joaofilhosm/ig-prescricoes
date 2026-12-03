@@ -10,6 +10,7 @@ import { validar } from './validar.js';
 import { lerEstado, gravarEstado } from './estado.js';
 import { ler, gravar } from './store/index.js';
 import { notificar } from './notificar.js';
+import { norm } from './util.js';
 
 export function indiceDe(q) {
   return {
@@ -35,6 +36,66 @@ async function carregarCatalogo(cfg) {
     quadros: bq ? JSON.parse(bq) : [],
     indice: bi ? JSON.parse(bi) : [],
   };
+}
+
+// Prescricoes com o mesmo titulo no mesmo post (etapas de um protocolo) viram
+// um quadro so, com os itens encadeados.
+function mesclarPorTitulo(quadros) {
+  const ordem = [];
+  const mapa = new Map();
+  for (const q of quadros) {
+    const chave = [norm(q.q), q.area, q.ped ? 'p' : 'a'].join('|');
+    if (!mapa.has(chave)) {
+      mapa.set(chave, q);
+      ordem.push(q);
+      continue;
+    }
+    const alvo = mapa.get(chave);
+    for (const bloco of q.ps || []) {
+      const itens = String(bloco.rx || '').split('\n').filter((l) => l.trim());
+      const numerados = itens.map((l) => {
+        const m = l.match(/^(\d{1,2})\.\s*(.*)$/);
+        return m ? m[2] : l;
+      });
+      const existentes = (alvo.ps[0] && alvo.ps[0].rx ? String(alvo.ps[0].rx).split('\n') : [])
+        .filter((l) => l.trim() && !/^Sig\.:/i.test(l));
+      const novos = numerados.filter((l) => !existentes.some((e) => e.replace(/\s+/g, ' ').trim() === l.replace(/\s+/g, ' ').trim()));
+      if (!novos.length) continue;
+      const rxAtual = String(alvo.ps[0]?.rx || '').trimEnd();
+      const proximo = existentes.length + 1;
+      const linhas = novos.map((l, k) => (proximo + k) + '. ' + l);
+      alvo.ps = alvo.ps.length ? alvo.ps : [{ n: 'Prescrição', rx: '' }];
+      alvo.ps[0].rx = (rxAtual ? rxAtual + '\n' : '') + linhas.join('\n');
+    }
+    for (const bloco of q.or || []) {
+      if (!alvo.or.some((b) => b.rx === bloco.rx)) alvo.or.push(bloco);
+    }
+    if (!alvo.ocr) alvo.ocr = [];
+    alvo.ocr = alvo.ocr.concat(q.ocr || []);
+  }
+  return ordem;
+}
+
+// Mesmo quadro clinico em posts diferentes: o item existente absorve a nova
+// prescricao como variante (mesma convencao do "tambem em" do PlantaoN).
+function fundirNoExistente(novo, catalogo) {
+  const chave = (q) => [norm(q.q), q.area, q.ped ? 'p' : 'a'].join('|');
+  const alvo = catalogo.quadros.find((x) => chave(x) === chave(novo));
+  if (!alvo) return null;
+  const rotulo = 'Instagram @' + (novo.autor || '')
+    + (novo.data ? ' · ' + String(novo.data).slice(0, 10) : '');
+  for (const bloco of novo.ps || []) {
+    if (alvo.ps.some((b) => b.rx === bloco.rx)) continue;
+    alvo.ps.push({ n: rotulo, rx: bloco.rx });
+  }
+  for (const bloco of novo.or || []) {
+    if (alvo.or.some((b) => b.rx === bloco.rx)) continue;
+    alvo.or.push({ n: 'ATENÇÃO · ' + rotulo, rx: bloco.rx });
+  }
+  alvo.tambem_em = [...new Set([...(alvo.tambem_em || []), novo.origem])];
+  // o OCR do post de origem entra na prova anti-alucinacao
+  alvo.ocr = [...new Set([...(alvo.ocr || []), ...(novo.ocr || [])])];
+  return alvo;
 }
 
 function idUnico(id, usados) {
@@ -69,7 +130,7 @@ async function processarPost(post, conta, cfg) {
   if (!prescricoes.length) {
     return { status: 'ignorado', motivo: 'padrao reconhecido mas sem itens de receita' };
   }
-  const quadros = prescricoes.map((ext) => normalizarPost(ext, {
+  const brutos = prescricoes.map((ext) => normalizarPost(ext, {
     permalink: post.permalink + '#slide-' + ext.slide,
     autor: conta,
     data: post.data,
@@ -77,6 +138,8 @@ async function processarPost(post, conta, cfg) {
     ocr: ext.ocr,
     slide: ext.slide,
   }));
+  // o mesmo caso pode ocupar varios slides (protocolos em etapas): vira um quadro
+  const quadros = mesclarPorTitulo(brutos);
   return { status: 'ok', quadros, sinais: det.sinais, slides: slides.length };
 }
 
@@ -101,6 +164,7 @@ export async function executarCiclo(opcoes = {}) {
   const catalogo = await carregarCatalogo(cfg);
   const porOrigem = new Map(catalogo.quadros.map((q) => [q.origem, q]));
   const usados = new Set(catalogo.quadros.map((q) => q.id));
+  const pendentes = {};
 
   // Falha ao gravar o estado nao pode derrubar o ciclo.
   const salvarEstado = async () => {
@@ -131,8 +195,15 @@ export async function executarCiclo(opcoes = {}) {
         } else {
           const ids = [];
           for (const quad of r.quadros) {
-            const existente = porOrigem.get(quad.origem);
-            if (existente) { ids.push(existente.id); continue; }
+            const jaPublicado = porOrigem.get(quad.origem);
+            if (jaPublicado) { ids.push(jaPublicado.id); continue; }
+            const fundido = fundirNoExistente(quad, catalogo);
+            if (fundido) {
+              porOrigem.set(quad.origem, fundido);
+              ids.push(fundido.id);
+              relatorio.fundidos = (relatorio.fundidos || 0) + 1;
+              continue;
+            }
             quad.id = idUnico(quad.id, usados);
             usados.add(quad.id);
             catalogo.quadros.push(quad);
@@ -141,7 +212,8 @@ export async function executarCiclo(opcoes = {}) {
             relatorio.novos++;
           }
           relatorio.processados.push({ chave, status: 'novo', ids, sinais: r.sinais });
-          estado.processados[chave] = { ids, quando: agora, sinais: r.sinais, slides: r.slides };
+          // so vira "processado" depois que o catalogo e publicado (QC aprovado)
+          pendentes[chave] = { ids, quando: agora, sinais: r.sinais, slides: r.slides };
         }
         delete estado.erros[chave];
       } catch (e) {
@@ -157,6 +229,7 @@ export async function executarCiclo(opcoes = {}) {
   const qc = validar(catalogo.indice, catalogo.quadros);
   relatorio.qc = qc;
   if (qc.ok) {
+    Object.assign(estado.processados, pendentes);
     try {
       await gravar('quadros.json', JSON.stringify(catalogo.quadros, null, 1), cfg,
         'ig-prescricoes: publica ' + catalogo.quadros.length + ' prescricoes');

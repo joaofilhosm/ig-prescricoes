@@ -94,6 +94,14 @@ const TEMPORARIO = /Gemini (429|500|502|503|504)/;
 let cotaExpiradaAte = 0;
 const PAUSA_COTA_MS = 10 * 60 * 1000;
 
+export function marcarCotaExpirada(ate) {
+  cotaExpiradaAte = Math.max(cotaExpiradaAte, Number(ate) || 0);
+}
+
+export function lerCotaExpirada() {
+  return cotaExpiradaAte;
+}
+
 // Com varias chaves do Gemini a cotaima da conta e multiplicada: cada tentativa
 // usa a chave seguinte (rodizio), e um 503 de uma chave nao mata o slide.
 function restanteMs(prazo) {
@@ -123,7 +131,7 @@ async function comGemini(buffer, mime, cfg, prazo) {
         const espera = msg.includes('429') ? 4000 : 1200;
         // cota esgotada em todos os modelos: marca a pausa e vai pro reserva
         if (msg.includes('429') || msg.includes('503')) {
-          cotaExpiradaAte = Date.now() + PAUSA_COTA_MS;
+          marcarCotaExpirada(Date.now() + PAUSA_COTA_MS);
         }
         await new Promise((r) => setTimeout(r, espera * t));
       }

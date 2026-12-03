@@ -223,3 +223,9 @@ A cadeia de OCR e: **Gemini (3 chaves em rodizio) -> MiniMax -> Ollama** (este u
 - O MiniMax (`MINIMAX_API_KEY`, modelo `MiniMax-M3.1-Flash`) e a reserva: ~60 s por slide, JSON limpo.
   O parser foi feito para aceitar os dois estilos de transcricao (rotulo colado no valor, como o Gemini devolve,
   e rotulo em linha propria, como o MiniMax devolve) - os dois estao em `testes/fixtures/`.
+
+### Pausa de cota
+
+Quando o Gemini devolve 429/503 em todos os modelos, o agente marca uma pausa de 10 minutos e vai
+direto para o provedor de reserva (MiniMax). Sem isso, cada slide queimava ~5 min tentando o Gemini
+antes de cair no reserva, e o ciclo estourava o limite de duracao da funcao.

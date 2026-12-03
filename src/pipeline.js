@@ -128,7 +128,8 @@ async function processarPost(post, conta, cfg, prazo) {
       if (cfg.ocrPausaMs) await new Promise((r) => setTimeout(r, cfg.ocrPausaMs));
     }
   };
-  const workers = Math.min(Number(cfg.ocrConcorrencia || 4), urls.length);
+  // quando o provedor principal esta de fora (cota), a reserva sustenta mais paralelismo
+  const workers = Math.min(concurrenciaDoCiclo(cfg, lerCotaExpirada() > Date.now()), urls.length);
   await Promise.all(Array.from({ length: workers }, () => worker()));
 
   // slide sem transcricao = falha de visao: o post nao pode ser descartado como "fora do padrao"
@@ -158,6 +159,12 @@ async function processarPost(post, conta, cfg, prazo) {
   // o mesmo caso pode ocupar varios slides (protocolos em etapas): vira um quadro
   const quadros = mesclarPorTitulo(brutos);
   return { status: 'ok', quadros, sinais: det.sinais, slides: slides.length };
+}
+
+// Paralelismo do OCR: com o provedor principal fora de cena, a reserva aguenta mais.
+export function concurrenciaDoCiclo(cfg, cotaPausada) {
+  const base = Math.max(1, Number(cfg.ocrConcorrencia) || 3);
+  return cotaPausada ? base * 2 : base;
 }
 
 // Prazo de um post: o menor entre o limite por post e o que sobra da funcao.

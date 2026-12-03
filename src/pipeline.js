@@ -5,7 +5,7 @@ import { config } from './config.js';
 import { coletarPosts } from './fontes/index.js';
 import { transcreverImagem, baixarImagem } from './visao.js';
 import { detectarPadrao } from './detectar.js';
-import { extrairPost, normalizarPost } from './normalizar.js';
+import { extrairPost, extrairPrescricoes, normalizarPost } from './normalizar.js';
 import { validar } from './validar.js';
 import { lerEstado, gravarEstado } from './estado.js';
 import { ler, gravar } from './store/index.js';
@@ -47,26 +47,37 @@ function idUnico(id, usados) {
 async function processarPost(post, conta, cfg) {
   const urls = (post.imagens || []).slice(0, cfg.maxSlidesPorPost);
   if (!urls.length) return { status: 'ignorado', motivo: 'post sem imagens' };
-  const slides = [];
-  for (let i = 0; i < urls.length; i++) {
-    const { buffer, mime } = await baixarImagem(urls[i]);
-    const { linhas, itens, provedor } = await transcreverImagem(buffer, mime, cfg);
-    slides.push({ n: i + 1, linhas, itens: itens || [], provedor });
-  }
+  // os slides do carrossel sao transcritos em paralelo (concurrencia limitada)
+  const slides = new Array(urls.length);
+  let proximo = 0;
+  const worker = async () => {
+    while (proximo < urls.length) {
+      const i = proximo++;
+      const { buffer, mime } = await baixarImagem(urls[i]);
+      const { linhas, itens, provedor } = await transcreverImagem(buffer, mime, cfg);
+      slides[i] = { n: i + 1, linhas, itens: itens || [], provedor };
+    }
+  };
+  const workers = Math.min(Number(cfg.ocrConcorrencia || 4), urls.length);
+  await Promise.all(Array.from({ length: workers }, () => worker()));
   const det = detectarPadrao(slides);
   if (!det.casa) {
     return { status: 'ignorado', motivo: 'fora do padrão (' + (det.sinais.join(', ') || 'sem sinais') + ')' };
   }
-  const ext = extrairPost(slides);
-  if (!ext.itens.length) return { status: 'ignorado', motivo: 'padrao reconhecido mas sem itens de receita' };
-  const quadro = normalizarPost(ext, {
-    permalink: post.permalink,
+  // um carrossel pode trazer varias prescricoes (uma por slide)
+  const prescricoes = extrairPrescricoes(slides);
+  if (!prescricoes.length) {
+    return { status: 'ignorado', motivo: 'padrao reconhecido mas sem itens de receita' };
+  }
+  const quadros = prescricoes.map((ext) => normalizarPost(ext, {
+    permalink: post.permalink + '#slide-' + ext.slide,
     autor: conta,
     data: post.data,
     fonte: 'Instagram @' + conta,
     ocr: ext.ocr,
-  });
-  return { status: 'ok', quadro, sinais: det.sinais, slides: slides.length };
+    slide: ext.slide,
+  }));
+  return { status: 'ok', quadros, sinais: det.sinais, slides: slides.length };
 }
 
 export async function executarCiclo(opcoes = {}) {
@@ -118,18 +129,19 @@ export async function executarCiclo(opcoes = {}) {
           estado.ignorados[chave] = { quando: agora, motivo: r.motivo };
           relatorio.ignorados.push({ chave, motivo: r.motivo });
         } else {
-          const existente = porOrigem.get(chave);
-          if (existente) {
-            relatorio.processados.push({ chave, status: 'ja publicado', id: existente.id });
-          } else {
-            r.quadro.id = idUnico(r.quadro.id, usados);
-            usados.add(r.quadro.id);
-            catalogo.quadros.push(r.quadro);
-            porOrigem.set(chave, r.quadro);
+          const ids = [];
+          for (const quad of r.quadros) {
+            const existente = porOrigem.get(quad.origem);
+            if (existente) { ids.push(existente.id); continue; }
+            quad.id = idUnico(quad.id, usados);
+            usados.add(quad.id);
+            catalogo.quadros.push(quad);
+            porOrigem.set(quad.origem, quad);
+            ids.push(quad.id);
             relatorio.novos++;
-            relatorio.processados.push({ chave, status: 'novo', id: r.quadro.id, sinais: r.sinais });
           }
-          estado.processados[chave] = { id: r.quadro.id, quando: agora, sinais: r.sinais, slides: r.slides };
+          relatorio.processados.push({ chave, status: 'novo', ids, sinais: r.sinais });
+          estado.processados[chave] = { ids, quando: agora, sinais: r.sinais, slides: r.slides };
         }
         delete estado.erros[chave];
       } catch (e) {

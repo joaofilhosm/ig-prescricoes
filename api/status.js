@@ -1,5 +1,6 @@
 import { config as appConfig, fonteDisponivel, visaoDisponivel, armazenamentoDisponivel } from '../src/config.js';
 import { lerEstado } from '../src/estado.js';
+import { lerToken } from '../src/meta-token.js';
 import { ler } from '../src/store/index.js';
 
 export const config = { maxDuration: 30 };
@@ -8,6 +9,7 @@ export default async function handler(req, res) {
   if (req.method !== 'GET') return res.status(405).json({ erro: 'use GET' });
   const cfg = appConfig();
   const estado = await lerEstado(cfg).catch(() => null);
+  const tokenMeta = await lerToken(cfg).catch(() => '');
   let catalogo = { quadros: [], indice: [] };
   try {
     const bq = await ler('quadros.json', cfg);
@@ -22,7 +24,8 @@ export default async function handler(req, res) {
     fonte: cfg.fonte,
     contas: cfg.contas,
     credenciais: {
-      leitura: fonteDisponivel(cfg),
+      leitura: Boolean(tokenMeta && cfg.metaUserId),
+      tokenMeta: Boolean(tokenMeta),
       visao: visaoDisponivel(cfg),
       armazenamento: armazenamentoDisponivel(cfg),
       leituraAnônima: Boolean(cfg.githubRepo) && !cfg.githubToken,

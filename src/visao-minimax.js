@@ -1,7 +1,7 @@
 // Provedor de visao alternativo: MiniMax (API compativel com OpenAI).
 // Serve como reserva quando o Gemini esta com a cota esgotada (503/429).
 
-import { PROMPT_OCR } from './visao.js';
+import { PROMPT_OCR } from './prompt-ocr.js';
 
 export async function comMiniMax(buffer, mime, cfg, prazo) {
   const base = String(cfg.minimaxBase || 'https://api.minimax.io').replace(/\/$/, '');

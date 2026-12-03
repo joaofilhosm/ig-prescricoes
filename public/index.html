@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>ig-prescricoes — prescricoes transcritas do Instagram</title>
+<meta name="description" content="Agente que transcreve carrosseis de prescricao do Instagram e serve o catalogo no schema do PlantaoN." />
+<style>
+  :root {
+    --navy: #0B1730; --blue: #123967; --accent: #2788D8;
+    --paper: #F5F8FC; --ink: #0B1730; --muted: #64748B; --line: #DCE6F2;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--paper); color: var(--ink);
+    font: 16px/1.6 "Ubuntu", system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  header { background: var(--navy); color: #fff; padding: 40px 24px 32px; }
+  header .inner, main { max-width: 880px; margin: 0 auto; }
+  h1 { margin: 0 0 6px; font-size: 1.9rem; letter-spacing: -0.01em; }
+  header p { margin: 0; color: #A9C3E6; max-width: 60ch; }
+  main { padding: 28px 24px 64px; }
+  section { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 20px 22px; margin-bottom: 18px; }
+  h2 { margin: 0 0 12px; font-size: 1.05rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--blue); }
+  table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
+  td { padding: 7px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+  td:first-child { white-space: nowrap; padding-right: 16px; }
+  code { background: #EEF4FC; padding: 1px 6px; border-radius: 5px; font-size: 0.9em; }
+  .grade { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 0.78rem; font-weight: 700; }
+  .ok { background: #E4F6EA; color: #14663A; }
+  .off { background: #FDEBEA; color: #92231F; }
+  .nota { color: var(--muted); font-size: 0.9rem; }
+  ul { margin: 8px 0 0; padding-left: 20px; }
+  li { margin-bottom: 5px; }
+  a { color: var(--accent); }
+  footer { color: var(--muted); font-size: 0.85rem; text-align: center; padding: 0 24px 40px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="inner">
+    <h1>ig-prescricoes</h1>
+    <p>Agente que lê carrosséis de prescrição do Instagram, transcreve os slides e publica o
+      resultado no schema do <strong>PlantãoN</strong>. Conteúdo educativo: confira sempre dose,
+      alergias, função renal, gestação e interações antes de prescrever.</p>
+  </div>
+</header>
+<main>
+  <section>
+    <h2>Situação</h2>
+    <p id="status" class="nota">consultando o serviço…</p>
+  </section>
+
+  <section>
+    <h2>Endpoints</h2>
+    <table>
+      <tr><td><code>GET /api/catalog</code></td><td>catálogo completo (<code>quadros</code> + <code>indice</code>); <code>?formato=indice</code> devolve só o índice</td></tr>
+      <tr><td><code>GET /api/status</code></td><td>saúde do serviço: credenciais, tamanho do catálogo, último ciclo</td></tr>
+      <tr><td><code>POST /mcp</code></td><td>servidor MCP (Streamable HTTP) com as ferramentas de leitura</td></tr>
+      <tr><td><code>POST /api/ingest</code></td><td>roda o ciclo de coleta (exige <code>CRON_SECRET</code>)</td></tr>
+      <tr><td><code>POST /api/fontes</code></td><td>enfileira um post manualmente (exige <code>ADMIN_TOKEN</code>)</td></tr>
+    </table>
+  </section>
+
+  <section>
+    <h2>Ferramentas MCP</h2>
+    <ul>
+      <li><code>prescricoes_listar</code> — lista por área clínica e faixa</li>
+      <li><code>prescricoes_buscar</code> — busca por termo clínico</li>
+      <li><code>prescricoes_detalhe</code> — prescrição completa, com antecedentes e atenção</li>
+      <li><code>prescricoes_fontes</code> — proveniência: autor, link do carrossel e referência</li>
+      <li><code>ingestao_status</code> — estado da coleta automatizada</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Como o texto entra no catálogo</h2>
+    <p class="nota">A visão faz apenas OCR; toda a estrutura é extraída por código e passa pelo
+      controle de qualidade do PlantãoN (zero achados para publicar). Cada prescrição guarda a
+      proveniência — autor do post, link do carrossel e a referência citada no slide
+      (“Baseado em …”).</p>
+  </section>
+</main>
+<footer>ig-prescricoes · serviço do ecossistema MedNos</footer>
+<script>
+  fetch('/api/status').then(r => r.json()).then(s => {
+    const c = s.credenciais || {};
+    const cat = s.catalogo || {};
+    const badge = (ok) => '<span class="grade ' + (ok ? 'ok' : 'off') + '">' + (ok ? 'pronto' : 'pendente') + '</span>';
+    document.getElementById('status').innerHTML =
+      '<table>' +
+      '<tr><td>Leitura do Instagram</td><td>' + badge(c.leitura) + '</td></tr>' +
+      '<tr><td>Visão (OCR)</td><td>' + badge(c.visao) + '</td></tr>' +
+      '<tr><td>Armazenamento</td><td>' + badge(c.armazenamento) + '</td></tr>' +
+      '<tr><td>Itens no catálogo</td><td>' + (cat.itens || 0) + '</td></tr>' +
+      '<tr><td>Fonte de leitura</td><td>' + (s.fonte || '—') + '</td></tr>' +
+      '</table>';
+  }).catch(() => {
+    document.getElementById('status').textContent = 'serviço indisponível';
+  });
+</script>
+</body>
+</html>

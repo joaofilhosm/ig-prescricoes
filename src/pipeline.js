@@ -117,6 +117,7 @@ async function processarPost(post, conta, cfg) {
       const { buffer, mime } = await baixarImagem(urls[i]);
       const { linhas, itens, provedor } = await transcreverImagem(buffer, mime, cfg);
       slides[i] = { n: i + 1, linhas, itens: itens || [], provedor };
+      if (cfg.ocrPausaMs) await new Promise((r) => setTimeout(r, cfg.ocrPausaMs));
     }
   };
   const workers = Math.min(Number(cfg.ocrConcorrencia || 4), urls.length);

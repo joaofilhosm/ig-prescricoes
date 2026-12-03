@@ -101,8 +101,11 @@ async function comGemini(buffer, mime, cfg) {
       } catch (e) {
         ultimo = e;
         tentativa++;
-        if (!TEMPORARIO.test(String(e.message || ''))) break;
-        await new Promise((r) => setTimeout(r, 1200 * t));
+        const msg = String(e.message || '');
+        if (!TEMPORARIO.test(msg)) break;
+        // 429 (cota) espera mais que 503 (instabilidade)
+        const espera = msg.includes('429') ? 4000 : 1200;
+        await new Promise((r) => setTimeout(r, espera * t));
       }
     }
   }

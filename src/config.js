@@ -55,7 +55,8 @@ export function config() {
     publicUrl: env('PUBLIC_URL', 'http://localhost:3000'),
     maxPostosPorCiclo: Number(env('MAX_POSTOS_POR_CICLO', '8')),
     maxSlidesPorPost: Number(env('MAX_SLIDES_POR_POST', '14')),
-    ocrConcorrencia: Number(env('OCR_CONCORRENCIA', '4')),
+    ocrConcorrencia: Number(env('OCR_CONCORRENCIA', '2')),
+    ocrPausaMs: Number(env('OCR_PAUSA_MS', '400')),
    Verbose: false,
   };
 }

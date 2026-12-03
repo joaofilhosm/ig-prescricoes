@@ -108,9 +108,15 @@ export function validar(indice, quadros) {
   const titulos = new Map();
   for (const i of indice || []) {
     const chave = [norm(i.q), i.area, i.ped ? 'p' : 'a'].join('|');
-    titulos.set(chave, (titulos.get(chave) || 0) + 1);
+    if (!titulos.has(chave)) titulos.set(chave, []);
+    titulos.get(chave).push(i.id);
   }
-  const repetidos = [...titulos.entries()].filter(([, n]) => n > 1).map(([k]) => k.split('|')[0]);
+  // repetidos no mesmo post (etapas de um protocolo) nao sao achado
+  const origemDoPost = (id) => String(id || '').split('#slide-')[0];
+  const repetidos = [...titulos.entries()]
+    .filter(([, ids]) => ids.length > 1
+      && new Set(ids.map(origemDoPost)).size > 1)
+    .map(([k]) => k.split('|')[0]);
   if (repetidos.length) {
     problema('titulos repetidos na mesma area', repetidos.slice(0, 8), repetidos.length);
   }

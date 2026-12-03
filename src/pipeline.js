@@ -122,13 +122,21 @@ async function processarPost(post, conta, cfg, prazo) {
       }
       const i = proximo++;
       const { buffer, mime } = await baixarImagem(urls[i]);
-      const { linhas, itens, provedor } = await transcreverImagem(buffer, mime, cfg);
+      const { linhas, itens, provedor } = await transcreverImagem(buffer, mime, cfg, prazo);
       slides[i] = { n: i + 1, linhas, itens: itens || [], provedor };
       if (cfg.ocrPausaMs) await new Promise((r) => setTimeout(r, cfg.ocrPausaMs));
     }
   };
   const workers = Math.min(Number(cfg.ocrConcorrencia || 4), urls.length);
   await Promise.all(Array.from({ length: workers }, () => worker()));
+
+  // slide sem transcricao = falha de visao: o post nao pode ser descartado como "fora do padrao"
+  const falhos = slides.filter((sl) => !sl || !sl.linhas || !sl.linhas.length);
+  if (falhos.length) {
+    const e = new Error('visao falhou em ' + falhos.length + ' de ' + slides.length + ' slides');
+    e.visao = true;
+    throw e;
+  }
   const det = detectarPadrao(slides);
   if (!det.casa) {
     return { status: 'ignorado', motivo: 'fora do padrão (' + (det.sinais.join(', ') || 'sem sinais') + ')' };
@@ -245,7 +253,10 @@ export async function executarCiclo(opcoes = {}) {
         delete estado.erros[chave];
       } catch (e) {
         const msg = String(e.message || e).slice(0, 300);
-        if (e && e.limiteTempo) {
+        if (e && e.visao) {
+          estado.erros[chave] = { quando: agora, erro: msg };
+          relatorio.erros.push({ chave, etapa: 'visao', erro: msg });
+        } else if (e && e.limiteTempo) {
           // tempo esgotado: o post fica para o proximo ciclo (nao e erro)
           relatorio.ignorados.push({ chave, motivo: msg });
           estado.ignorados[chave] = { quando: agora, motivo: msg };
